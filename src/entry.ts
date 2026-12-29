@@ -7,7 +7,8 @@ import { compileObjectLeaf } from './search/extended/objectQuery'
 import TokenSearch from './search/token'
 import register, {
   createSearcher,
-  registerObjectCompiler
+  registerObjectCompiler,
+  registerPlugin
 } from './core/register'
 import * as ErrorMsg from './core/errorMessages'
 
@@ -43,7 +44,7 @@ if (process.env.TOKEN_SEARCH_ENABLED) {
 }
 
 Fuse.use = function (...plugins: any[]) {
-  plugins.forEach((plugin: any) => register(plugin))
+  plugins.forEach(registerPlugin)
 }
 
 export default Fuse

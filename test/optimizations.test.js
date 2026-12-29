@@ -131,6 +131,31 @@ describe('Search with limit', () => {
     )
   })
 
+  test.each([
+    ['apple', ['apple pie', 'plum', 'apple juice', 'apple'], {}],
+    [
+      'red shirt',
+      ['red shirt xl', 'red hat', 'shirt red', 'red shirt'],
+      { useTokenSearch: true, tokenMatch: 'all' }
+    ]
+  ])(
+    'unsorted search stops at the second accepted match for %s',
+    (query, list, options) => {
+      const fuse = new Fuse(list, {
+        ...options,
+        shouldSort: false,
+        threshold: 0,
+        includeMatches: true,
+        includeScore: true
+      })
+      const expected = fuse.search(query).slice(0, 2)
+      const searchIn = vi.spyOn(fuse._getSearcher(query), 'searchIn')
+
+      expect(fuse.search(query, { limit: 2 })).toEqual(expected)
+      expect(searchIn).toHaveBeenCalledTimes(3)
+    }
+  )
+
   test('limit matches unlimited slice on a reordered index with a tying sortFn', () => {
     // Records supplied via parseIndex need not be in idx order. Both the heap
     // and the full sort break comparator ties by idx, so limited and unlimited
@@ -254,6 +279,26 @@ describe('Batch remove', () => {
 // Fuse.use() plugin registration
 // ----------------------------
 describe('Fuse.use()', () => {
+  test('an unsorted limit preserves the state of a cached plugin', () => {
+    class CountingSearch {
+      calls = 0
+      static condition(pattern) {
+        return pattern === 'counting-plugin'
+      }
+      searchIn() {
+        return { isMatch: true, score: ++this.calls / 10 }
+      }
+    }
+
+    Fuse.use(CountingSearch)
+    const fuse = new Fuse(['a', 'b', 'c'], {
+      shouldSort: false,
+      includeScore: true
+    })
+    expect(fuse.search('counting-plugin', { limit: 1 })[0].score).toBe(0.1)
+    expect(fuse.search('counting-plugin', { limit: 1 })[0].score).toBe(0.4)
+  })
+
   test('registers a custom searcher plugin', () => {
     // Create a mock searcher that always matches
     class AlwaysMatch {

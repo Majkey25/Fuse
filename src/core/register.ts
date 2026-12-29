@@ -1,10 +1,17 @@
 import { FuzzySearch } from '../search'
 import type { Searcher } from '../types'
 
-const registeredSearchers: any[] = []
+const registeredSearchers: { searcherClass: any; custom: boolean }[] = []
+export const customSearchers = new WeakSet<Searcher>()
 
-export default function register(...args: any[]): void {
-  registeredSearchers.push(...args)
+export default function register(...searchers: any[]): void {
+  for (const searcherClass of searchers) {
+    registeredSearchers.push({ searcherClass, custom: false })
+  }
+}
+
+export function registerPlugin(searcherClass: any): void {
+  registeredSearchers.push({ searcherClass, custom: true })
 }
 
 // ── Object-query compiler seam ────────────────────────────────────
@@ -33,9 +40,11 @@ export function getObjectCompiler(): ObjectCompiler | null {
 
 export function createSearcher(pattern: string, options: any): Searcher {
   for (let i = 0, len = registeredSearchers.length; i < len; i += 1) {
-    const searcherClass = registeredSearchers[i]
+    const { searcherClass, custom } = registeredSearchers[i]
     if (searcherClass.condition(pattern, options)) {
-      return new searcherClass(pattern, options)
+      const searcher = new searcherClass(pattern, options)
+      if (custom) customSearchers.add(searcher)
+      return searcher
     }
   }
 
