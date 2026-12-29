@@ -1694,8 +1694,18 @@ var ExtendedSearch = class ExtendedSearch {
 //#endregion
 //#region src/core/register.ts
 const registeredSearchers = [];
-function register(...args) {
-	registeredSearchers.push(...args);
+const customSearchers = /* @__PURE__ */ new WeakSet();
+function register(...searchers) {
+	for (const searcherClass of searchers) registeredSearchers.push({
+		searcherClass,
+		custom: false
+	});
+}
+function registerPlugin(searcherClass) {
+	registeredSearchers.push({
+		searcherClass,
+		custom: true
+	});
 }
 let objectCompiler = null;
 function registerObjectCompiler(fn) {
@@ -1706,8 +1716,12 @@ function getObjectCompiler() {
 }
 function createSearcher(pattern, options) {
 	for (let i = 0, len = registeredSearchers.length; i < len; i += 1) {
-		const searcherClass = registeredSearchers[i];
-		if (searcherClass.condition(pattern, options)) return new searcherClass(pattern, options);
+		const { searcherClass, custom } = registeredSearchers[i];
+		if (searcherClass.condition(pattern, options)) {
+			const searcher = new searcherClass(pattern, options);
+			if (custom) customSearchers.add(searcher);
+			return searcher;
+		}
 	}
 	return new FuzzySearch(pattern, options);
 }
@@ -2327,11 +2341,11 @@ var Fuse = class {
 			if (isNumber(limit) && limit > -1) docs = docs.slice(0, limit);
 			return docs;
 		}
-		const useHeap = shouldSort && Number.isInteger(limit) && limit > 0 && isString(query);
+		const hasLimit = Number.isInteger(limit) && limit > 0 && isString(query);
 		const comparator = sortFn;
 		const stable = (a, b) => comparator(a, b) || a.idx - b.idx;
 		let results;
-		if (useHeap) {
+		if (shouldSort && hasLimit) {
 			const heap = new MaxHeap(limit, stable);
 			if (isString(this._docs[0])) this._searchStringList(query, {
 				heap,
@@ -2343,7 +2357,7 @@ var Fuse = class {
 			});
 			results = heap.extractSorted();
 		} else {
-			results = isString(query) ? isString(this._docs[0]) ? this._searchStringList(query) : this._searchObjectList(query) : this._searchLogical(query);
+			results = isString(query) ? isString(this._docs[0]) ? this._searchStringList(query, { limit: hasLimit ? limit : -1 }) : this._searchObjectList(query) : this._searchLogical(query);
 			computeScore(results, { ignoreFieldNorm });
 			if (shouldSort) results.sort(isString(query) ? stable : comparator);
 			if (isNumber(limit) && limit > -1) results = results.slice(0, limit);
@@ -2353,8 +2367,9 @@ var Fuse = class {
 			includeScore
 		});
 	}
-	_searchStringList(query, { heap, ignoreFieldNorm } = {}) {
+	_searchStringList(query, { heap, ignoreFieldNorm, limit = -1 } = {}) {
 		const searcher = this._getSearcher(query);
+		if (limit > 0 && customSearchers.has(searcher)) limit = -1;
 		const requireAllTokens = this.options.useTokenSearch && this.options.tokenMatch === "all";
 		const index = this._myIndex;
 		const recCount = index.size();
@@ -2393,7 +2408,7 @@ var Fuse = class {
 					if (heap) {
 						result.score = computeScoreSingle(result.matches, { ignoreFieldNorm });
 						heap.insert(result);
-					} else results.push(result);
+					} else if (results.push(result) === limit) break;
 				}
 			}
 		}
@@ -2688,7 +2703,7 @@ register(ExtendedSearch);
 registerObjectCompiler(compileObjectLeaf);
 register(TokenSearch);
 Fuse.use = function(...plugins) {
-	plugins.forEach((plugin) => register(plugin));
+	plugins.forEach(registerPlugin);
 };
 var entry_default = Fuse;
 

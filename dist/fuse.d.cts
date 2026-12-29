@@ -517,8 +517,9 @@ declare class Fuse<T> {
   search(query: string | Expression, options?: FuseSearchOptions): FuseResult<T>[];
   _searchStringList(query: string, {
     heap,
-    ignoreFieldNorm
-  }?: HeapSearchOptions): InternalResult[] | null;
+    ignoreFieldNorm,
+    limit
+  }?: HeapSearchOptions & FuseSearchOptions): InternalResult[] | null;
   _searchLogical(query: Expression): InternalResult[];
   _searchObjectList(query: string, {
     heap,

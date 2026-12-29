@@ -14,7 +14,7 @@ import {
   type ParsedLeaf,
   type ParsedOperator
 } from './queryParser'
-import { createSearcher } from './register'
+import { createSearcher, customSearchers } from './register'
 import Config from './config'
 import computeScore, { computeScoreSingle } from './computeScore'
 import MaxHeap, { type Comparator } from '../tools/MaxHeap'
@@ -270,11 +270,9 @@ export default class Fuse<T> {
       return docs
     }
 
-    // The heap selects a sorted top-N, so it only applies when sorting is on.
-    // With `shouldSort: false` we must keep the collection-order-then-slice path
-    // so `search(query, { limit })` still equals `search(query).slice(0, limit)`.
-    const useHeap =
-      shouldSort && Number.isInteger(limit) && limit > 0 && isString(query)
+    // Sorted searches need the best N. Unsorted string lists only need the
+    // first N accepted matches in scan order.
+    const hasLimit = Number.isInteger(limit) && limit > 0 && isString(query)
 
     // sortFn is typed for the public FuseSortFunctionArg shape, but at sort and
     // heap time we operate on InternalResult; one assertion bridges the two.
@@ -293,7 +291,7 @@ export default class Fuse<T> {
 
     let results: InternalResult[]
 
-    if (useHeap) {
+    if (shouldSort && hasLimit) {
       const heap = new MaxHeap(limit, stable)
       if (isString(this._docs[0])) {
         this._searchStringList(query as string, { heap, ignoreFieldNorm })
@@ -304,7 +302,7 @@ export default class Fuse<T> {
     } else {
       results = isString(query)
         ? isString(this._docs[0])
-          ? this._searchStringList(query)!
+          ? this._searchStringList(query, { limit: hasLimit ? limit : -1 })!
           : this._searchObjectList(query)!
         : this._searchLogical(query as Expression)
 
@@ -327,9 +325,15 @@ export default class Fuse<T> {
 
   _searchStringList(
     query: string,
-    { heap, ignoreFieldNorm }: HeapSearchOptions = {}
+    {
+      heap,
+      ignoreFieldNorm,
+      limit = -1
+    }: HeapSearchOptions & FuseSearchOptions = {}
   ): InternalResult[] | null {
     const searcher = this._getSearcher(query)
+    // Fuse.use() plugins can retain state across calls on the cached searcher.
+    if (limit > 0 && customSearchers.has(searcher)) limit = -1
     const requireAllTokens =
       this.options.useTokenSearch && this.options.tokenMatch === 'all'
     const index = this._myIndex
@@ -342,7 +346,6 @@ export default class Fuse<T> {
     const entNormId = index._entNormId
     const results: InternalResult[] | null = heap ? null : []
 
-    // Iterate over every string in the index
     for (let r = 0; r < recCount; r += 1) {
       // Object records have no text of their own (only in parsed indexes).
       if (recKind[r] !== STRING_RECORD) {
@@ -378,8 +381,8 @@ export default class Fuse<T> {
               ignoreFieldNorm
             })
             heap.insert(result)
-          } else {
-            results!.push(result)
+          } else if (results!.push(result) === limit) {
+            break
           }
         }
       }

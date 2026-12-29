@@ -76,7 +76,7 @@ If queries come from people you don't control, such as a public search endpoint:
 - **Rate-limit search** like any other endpoint that does real work.
 - **Don't send unbounded queries to `matchAlgorithm: 'bitap'`.** It rescans each text once per allowed typo, so it's much slower on long patterns.
 
-`limit` doesn't reduce this work: Fuse still scores every item to find the best matches.
+A positive integer `limit` lets built-in searches of a string list stop after enough matches when `shouldSort: false`. Keep the query length cap. Searches with too few matches still scan the whole list, as do sorted searches that need to find the best matches.
 
 ## Guidelines
 
